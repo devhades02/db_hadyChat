@@ -1,15 +1,21 @@
 // index.js
-require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
-const multer = require('multer'); // Para manejar subida de archivos
-const upload = multer({ storage: multer.memoryStorage() }); // Guardamos en memoria
+const multer = require('multer');
+const upload = multer({ storage: multer.memoryStorage() });
 
 const app = express();
 app.use(express.json());
+
+// ==================== CONFIGURACIÓN (EDITA AQUÍ TUS CREDENCIALES) ====================
+const MONGODB_URI    = 'mongodb+srv://hadyVip:hadydbatlas@cluster0.ph1mdzc.mongodb.net/linksDB?retryWrites=true&w=majority'; // ← tu URI de MongoDB Atlas
+const JWT_SECRET     = 'HadyChat_2026_Secret_Key';          // ← tu secreto JWT
+const RESEND_API_KEY = 're_Avh771Dv_PAfzchhGNT8zhas5Y5f9Atki';                // ← tu API Key de Resend
+const EMAIL_FROM     = 'onboarding@resend.dev'; // ← remitente verificado en Resend
+// =====================================================================================
 
 // ==================== LOGGING MIDDLEWARE ====================
 app.use((req, res, next) => {
@@ -30,7 +36,7 @@ app.use((req, res, next) => {
 });
 
 // ==================== CONEXIÓN MONGODB ====================
-mongoose.connect(process.env.MONGODB_URI)
+mongoose.connect(MONGODB_URI)
   .then(() => console.log('✅ Conectado a MongoDB Atlas'))
   .catch(err => console.error('❌ Error de conexión:', err));
 
@@ -67,7 +73,6 @@ const tokenBlacklistSchema = new mongoose.Schema({
   expiresAt: { type: Date, required: true }
 });
 
-// Modelos para chats y mensajes
 const chatSchema = new mongoose.Schema({
   participants: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   lastMessage: {
@@ -111,7 +116,7 @@ const authenticate = async (req, res, next) => {
   }
   const token = authHeader.split(' ')[1];
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET);
     const isBlacklisted = await TokenBlacklist.exists({ token });
     if (isBlacklisted) {
       console.warn('⚠️ Intento de uso de token revocado');
@@ -145,11 +150,11 @@ app.post('/auth/send-otp', async (req, res, next) => {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
+        'Authorization': `Bearer ${RESEND_API_KEY}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        from: process.env.EMAIL_FROM,
+        from: EMAIL_FROM,
         to: emailClean,
         subject: 'Código OTP de registro - Hady Chat',
         html: `<p>Tu código de verificación para registro es: <strong>${code}</strong></p><p>Expira en 5 minutos.</p>`
@@ -201,7 +206,7 @@ app.post('/auth/register', async (req, res, next) => {
     });
 
     await OTP.deleteOne({ _id: otpRecord._id });
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign({ id: user._id }, JWT_SECRET, { expiresIn: '7d' });
     console.log(`✅ Nuevo usuario registrado: ${user.username} (${user.email})`);
 
     res.status(201).json({
@@ -243,7 +248,7 @@ app.post('/auth/login', async (req, res, next) => {
 
     user.lastSeen = new Date();
     await user.save();
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign({ id: user._id }, JWT_SECRET, { expiresIn: '7d' });
     console.log(`🔑 Login exitoso: ${user.username} (${user.email})`);
 
     res.json({
@@ -322,7 +327,6 @@ app.post('/user/upload-photo', authenticate, upload.single('file'), async (req, 
   try {
     if (!req.file) return res.status(400).json({ error: 'Archivo de imagen requerido' });
 
-    // Enviar a cdn.dix.lat
     const formData = new FormData();
     formData.append('file', req.file.buffer, req.file.originalname);
 
@@ -333,7 +337,7 @@ app.post('/user/upload-photo', authenticate, upload.single('file'), async (req, 
 
     if (!response.ok) throw new Error(`CDN respondió con ${response.status}`);
     const data = await response.json();
-    const photoUrl = data.data?.url; // Según el snippet: data.data.url
+    const photoUrl = data.data?.url;
 
     if (!photoUrl) throw new Error('No se obtuvo URL de la CDN');
 
@@ -361,11 +365,11 @@ app.post('/auth/send-logout-otp', authenticate, async (req, res, next) => {
     await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
+        'Authorization': `Bearer ${RESEND_API_KEY}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        from: process.env.EMAIL_FROM,
+        from: EMAIL_FROM,
         to: user.email,
         subject: 'Código OTP para cerrar sesión - Hady Chat',
         html: `<p>Has solicitado cerrar todas tus sesiones. Tu código es: <strong>${code}</strong></p><p>Expira en 5 minutos.</p>`
@@ -424,11 +428,11 @@ app.post('/auth/send-delete-otp', authenticate, async (req, res, next) => {
     await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
+        'Authorization': `Bearer ${RESEND_API_KEY}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        from: process.env.EMAIL_FROM,
+        from: EMAIL_FROM,
         to: user.email,
         subject: 'Código OTP para eliminar cuenta - Hady Chat',
         html: `<p>Has solicitado eliminar tu cuenta permanentemente. Tu código es: <strong>${code}</strong></p><p>Expira en 5 minutos.</p>`
@@ -448,7 +452,7 @@ app.delete('/auth/delete-account', authenticate, async (req, res, next) => {
     const { password, otp } = req.body;
     if (!password || !otp) return res.status(400).json({ error: 'Contraseña y OTP requeridos' });
 
-    const user = await User.findById(req.user._id); // Recargar para obtener password
+    const user = await User.findById(req.user._id);
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) return res.status(401).json({ error: 'Contraseña incorrecta' });
 
@@ -459,13 +463,12 @@ app.delete('/auth/delete-account', authenticate, async (req, res, next) => {
       return res.status(400).json({ error: 'OTP expirado' });
     }
 
-    // Eliminar datos del usuario (chats, mensajes, etc.)
     const chatsToDelete = await Chat.find({ participants: user._id });
     const chatIds = chatsToDelete.map(c => c._id);
     await Message.deleteMany({ chatId: { $in: chatIds } });
     await Chat.deleteMany({ _id: { $in: chatIds } });
     await OTP.deleteMany({ email: user.email });
-    await TokenBlacklist.deleteMany({ token: req.headers.authorization.split(' ')[1] }); // opcional
+    await TokenBlacklist.deleteMany({ token: req.headers.authorization.split(' ')[1] });
     await User.deleteOne({ _id: user._id });
 
     console.log(`🗑️ Cuenta eliminada: ${user.email}`);
@@ -477,7 +480,6 @@ app.delete('/auth/delete-account', authenticate, async (req, res, next) => {
 });
 
 // ==================== CHATS ====================
-// POST /chats – Iniciar o recuperar chat privado con otro usuario
 app.post('/chats', authenticate, async (req, res, next) => {
   try {
     const { username } = req.body;
@@ -487,13 +489,11 @@ app.post('/chats', authenticate, async (req, res, next) => {
     if (!otherUser) return res.status(404).json({ error: 'Usuario no encontrado' });
     if (otherUser.banned) return res.status(400).json({ error: 'No puedes chatear con un usuario baneado' });
 
-    // Verificar si el usuario permite mensajes (en su configuración)
     if (otherUser.settings.allowMessagesFrom === 'nobody' && otherUser.role !== 'admin') {
       return res.status(403).json({ error: 'Este usuario no recibe mensajes' });
     }
 
-    // Buscar chat existente
-    const userIds = [req.user._id, otherUser._id].sort(); // Ordenar para consistencia
+    const userIds = [req.user._id, otherUser._id].sort();
     let chat = await Chat.findOne({ participants: { $all: userIds, $size: 2 } });
 
     if (!chat) {
@@ -508,7 +508,6 @@ app.post('/chats', authenticate, async (req, res, next) => {
   }
 });
 
-// GET /chats – Listar chats del usuario
 app.get('/chats', authenticate, async (req, res, next) => {
   try {
     const chats = await Chat.find({ participants: req.user._id })
@@ -522,7 +521,6 @@ app.get('/chats', authenticate, async (req, res, next) => {
   }
 });
 
-// POST /chats/:chatId/messages – Enviar mensaje
 app.post('/chats/:chatId/messages', authenticate, async (req, res, next) => {
   try {
     const { chatId } = req.params;
@@ -542,7 +540,6 @@ app.post('/chats/:chatId/messages', authenticate, async (req, res, next) => {
       type
     });
 
-    // Actualizar último mensaje del chat
     chat.lastMessage = {
       content: content,
       sender: req.user._id,
@@ -559,7 +556,6 @@ app.post('/chats/:chatId/messages', authenticate, async (req, res, next) => {
   }
 });
 
-// GET /chats/:chatId/messages – Obtener mensajes (paginación por timestamp)
 app.get('/chats/:chatId/messages', authenticate, async (req, res, next) => {
   try {
     const { chatId } = req.params;
@@ -570,7 +566,7 @@ app.get('/chats/:chatId/messages', authenticate, async (req, res, next) => {
     }
 
     const limit = parseInt(req.query.limit) || 50;
-    const before = req.query.before; // timestamp ISO
+    const before = req.query.before;
 
     const query = { chatId: chat._id };
     if (before) query.timestamp = { $lt: new Date(before) };
@@ -580,14 +576,13 @@ app.get('/chats/:chatId/messages', authenticate, async (req, res, next) => {
       .limit(limit)
       .populate('sender', 'username displayName photo');
 
-    res.json({ messages: messages.reverse() }); // Orden cronológico ascendente
+    res.json({ messages: messages.reverse() });
   } catch (err) {
     console.error('❌ Error al obtener mensajes:', err.message);
     next(err);
   }
 });
 
-// PUT /chats/:chatId/read – Marcar chat como leído
 app.put('/chats/:chatId/read', authenticate, async (req, res, next) => {
   try {
     const { chatId } = req.params;
@@ -610,8 +605,7 @@ app.put('/chats/:chatId/read', authenticate, async (req, res, next) => {
   }
 });
 
-// ==================== PÁGINA DE PRUEBA (Opcional, puedes dejar) ====================
-// Reemplaza la ruta /test actual por esta versión completa
+// ==================== PÁGINA DE PRUEBA ====================
 app.get('/test', (req, res) => {
   res.send(`
     <!DOCTYPE html>
